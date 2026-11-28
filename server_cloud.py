@@ -257,6 +257,59 @@ def upload():
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
+# ── Convert a saved video to MP3 (own library files only) ──────────────────────
+VIDEO_EXTS = {'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi'}
+
+def ffmpeg_bin():
+    # uses the ffmpeg bundled by imageio-ffmpeg if installed, otherwise the system ffmpeg
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return 'ffmpeg'
+
+@app.route('/convert', methods=['POST'])
+def convert_to_mp3():
+    if not auth_ok():
+        return jsonify({'error': 'unauthorized'}), 401
+    data = request.get_json(force=True) or {}
+    user = data.get('user', '')
+    name = data.get('filename', '')
+    ext  = name.rsplit('.', 1)[-1].lower() if '.' in name else ''
+    if not user or not name or ext not in VIDEO_EXTS:
+        return jsonify({'error': 'not a video file'}), 400
+    base     = re.sub(r'[^\w\-. ]', '_', name.rsplit('.', 1)[0])
+    new_name = base + '.mp3'
+    src_key  = f'songs/{user}/{name}'
+    dst_key  = f'songs/{user}/{new_name}'
+    if dst_key != src_key:
+        try:
+            s3.head_object(Bucket=R2_BUCKET, Key=dst_key)
+            # a file with this name already exists: make the new name unique
+            new_name = f'{base}_{uuid.uuid4().hex[:6]}.mp3'
+            dst_key  = f'songs/{user}/{new_name}'
+        except Exception:
+            pass
+    tmp_dir  = tempfile.mkdtemp(prefix='conv_')
+    in_path  = os.path.join(tmp_dir, 'in.' + ext)
+    out_path = os.path.join(tmp_dir, 'out.mp3')
+    try:
+        s3.download_file(R2_BUCKET, src_key, in_path)
+        proc = subprocess.run(
+            [ffmpeg_bin(), '-y', '-i', in_path, '-vn', '-acodec', 'libmp3lame', '-q:a', '2', out_path],
+            capture_output=True, timeout=900)
+        if proc.returncode != 0 or not os.path.exists(out_path) or os.path.getsize(out_path) == 0:
+            return jsonify({'error': 'conversion failed'}), 500
+        if not media_ok(out_path):
+            return jsonify({'error': 'invalid_media'}), 500
+        s3.upload_file(out_path, R2_BUCKET, dst_key, ExtraArgs={'ContentType': 'audio/mpeg'})
+        s3.delete_object(Bucket=R2_BUCKET, Key=src_key)
+        return jsonify({'ok': True, 'filename': new_name, 'title': base.replace('_', ' ')})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
 # ── Job status ────────────────────────────────────────────────────────────────
 @app.route('/job/<job_id>')
 def job_status(job_id):

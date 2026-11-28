@@ -17,7 +17,7 @@
 <script>
 // Auto-update: wenn neue Version auf Server, Seite neu laden
 (function(){
-  const APP_VER='6.3';
+  const APP_VER='6.5';
   const stored=localStorage.getItem('youvin_app_ver');
   if(stored && stored!==APP_VER){
     localStorage.setItem('youvin_app_ver',APP_VER);
@@ -111,6 +111,7 @@ body{background:var(--bg);color:var(--label);font-family:-apple-system,'Helvetic
 .sw-act.del{background:var(--red);}
 .sw-act.ren{background:var(--blue);}
 .sw-act.mpl{background:#5E5CE6;}/* add to playlist */
+.sw-act.mp3{background:#FF9F0A;}
 .sw-act svg{width:20px;height:20px;fill:#fff;}
 
 .sw-row{display:flex;align-items:center;padding:12px 16px;gap:12px;background:var(--bg2);position:relative;z-index:1;will-change:transform;transition:transform .25s cubic-bezier(.25,.46,.45,.94);}
@@ -655,11 +656,11 @@ body{background:var(--bg);color:var(--label);font-family:-apple-system,'Helvetic
     <button class="nb" id="nb-search" onclick="goTab('search')" style="display:none">
       <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg><span>Suche</span>
     </button>
-    <button class="nb" id="nb-sub" onclick="goTab('sub')">
-      <svg viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67V7z"/></svg><span>Premium</span>
-    </button>
     <button class="nb" id="nb-yt" onclick="goTab('yt')">
       <svg viewBox="0 0 24 24"><path d="M10 15l5.19-3L10 9v6zm11.56-7.83c.13.47.22 1.1.28 1.9.07.8.1 1.49.1 2.09L22 12c0 2.19-.16 3.8-.44 4.83-.25.9-.83 1.48-1.73 1.73-.47.13-1.33.22-2.65.28-1.3.07-2.49.1-3.59.1L12 19c-4.19 0-6.8-.16-7.83-.44-.9-.25-1.48-.83-1.73-1.73-.13-.47-.22-1.1-.28-1.9-.07-.8-.1-1.49-.1-2.09L2 12c0-2.19.16-3.8.44-4.83.25-.9.83-1.48 1.73-1.73.47-.13 1.33-.22 2.65-.28 1.3-.07 2.49-.1 3.59-.1L12 5c4.19 0 6.8.16 7.83.44.9.25 1.48.83 1.73 1.73z"/></svg><span>YouTube</span>
+    </button>
+    <button class="nb" id="nb-sub" onclick="goTab('sub')">
+      <svg viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67V7z"/></svg><span>Premium</span>
     </button>
   </nav>
 </div>
@@ -1361,7 +1362,7 @@ function renderSongs(arr, container, plId) {
   arr.forEach((s, localIdx) => {
     const globalIdx = songs.indexOf(s);
     const act = globalIdx === curIdx;
-    const ACTION_W = 210; // 3 × 70px
+    const ACTION_W = (isVideoSong(s) ? 4 : 3) * 70; // 70px per button
 
     const sw = document.createElement('div');
     sw.className = 'sw-wrap';
@@ -1371,6 +1372,7 @@ function renderSongs(arr, container, plId) {
     const acts = document.createElement('div');
     acts.className = 'sw-actions';
     acts.innerHTML = `
+      ${isVideoSong(s) ? `<div class="sw-act mp3" onclick="convertSong(${globalIdx})"><svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg><span>MP3</span></div>` : ''}
       <div class="sw-act mpl" onclick="openPlPick(${globalIdx})"><svg viewBox="0 0 24 24"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg><span>Playlist</span></div>
       <div class="sw-act ren" onclick="openRnSong(${globalIdx})"><svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg><span>Umbenennen</span></div>
       <div class="sw-act del" onclick="${plId ? `removeSongFromPl('${plId}',${globalIdx})` : `delSong('${s.filename}',${globalIdx})`}"><svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg><span>${plId ? 'Entfernen' : 'Löschen'}</span></div>
@@ -2378,6 +2380,28 @@ function openFP()  { document.getElementById('fp').classList.add('show'); setThe
 function closeFP() { document.getElementById('fp').classList.remove('show'); setThemeColor('#000000'); }
 
 // ── DELETE ────────────────────────────────────────────────────────────────────
+async function convertSong(idx) {
+  const s = songs[idx];
+  if (!s) return;
+  closeAllSwipes();
+  if (!confirm('Video in MP3 umwandeln? Das Video wird danach gelöscht.')) return;
+  try {
+    const r = await fetch(`${SERVER}/convert`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-API-Key': API_KEY },
+      body: JSON.stringify({ user: curUser.id, filename: s.filename }),
+      signal: AbortSignal.timeout(600000)
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || 'Fehler');
+    if (idx === curIdx) closeP();
+    playlists.forEach(pl => { pl.songs = pl.songs.map(f => f === s.filename ? d.filename : f); });
+    savePlaylists();
+    await loadLib();
+  } catch (e) {
+    alert('Umwandlung fehlgeschlagen: ' + e.message);
+  }
+}
 async function delSong(filename, idx) {
   if (!confirm('Song löschen?')) return;
   closeAllSwipes();
