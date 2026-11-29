@@ -17,7 +17,7 @@
 <script>
 // Auto-update: wenn neue Version auf Server, Seite neu laden
 (function(){
-  const APP_VER='6.9';
+  const APP_VER='6.10';
   const stored=localStorage.getItem('youvin_app_ver');
   if(stored && stored!==APP_VER){
     localStorage.setItem('youvin_app_ver',APP_VER);
@@ -224,7 +224,12 @@ body{background:var(--bg);color:var(--label);font-family:-apple-system,'Helvetic
 .plv-title{font-size:18px;font-weight:700;flex:1;}
 .plv-more{width:34px;height:34px;border-radius:50%;background:var(--fill2);border:none;display:flex;align-items:center;justify-content:center;cursor:pointer;}
 .plv-more svg{width:20px;height:20px;fill:var(--label);}
-.plv-scroll{overflow-y:auto;height:calc(100% - 80px);padding-bottom:calc(var(--sb)+150px);}
+.plv-add{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 16px 10px;padding:12px;width:calc(100% - 32px);border:none;border-radius:var(--rl);background:var(--bg3);cursor:pointer;font-family:inherit;}
+.plv-add svg{width:20px;height:20px;fill:var(--accent);}
+.plv-add span{font-size:16px;font-weight:600;color:var(--accent);}
+#pladd{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:300;display:none;align-items:flex-end;}
+#pladd.show{display:flex;}
+.plv-scroll{overflow-y:auto;height:calc(100% - 136px);padding-bottom:calc(var(--sb)+150px);}
 
 /* Context menu */
 .ctx-menu{position:fixed;background:var(--bg2);border-radius:14px;box-shadow:0 8px 40px rgba(0,0,0,.6);z-index:400;overflow:hidden;min-width:200px;transform:scale(.8);opacity:0;transition:transform .15s,opacity .15s;pointer-events:none;}
@@ -680,6 +685,7 @@ body{background:var(--bg);color:var(--label);font-family:-apple-system,'Helvetic
     <div class="plv-title" id="plv-name">Playlist</div>
     <button class="plv-more" onclick="plViewMore()"><svg viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg></button>
   </div>
+  <button class="plv-add" onclick="openPlAdd()"><svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg><span>Songs hinzufügen</span></button>
   <div class="plv-scroll" id="plv-list"></div>
 </div>
 
@@ -772,6 +778,17 @@ body{background:var(--bg);color:var(--label);font-family:-apple-system,'Helvetic
     <div class="rnbts">
       <button class="cnc" onclick="closeRn()">Abbrechen</button>
       <button class="sav" id="rnsav" onclick="doRename()">Speichern</button>
+    </div>
+  </div>
+</div>
+
+<!-- ADD SONGS TO THIS PLAYLIST (multi-select) -->
+<div id="pladd" onclick="if(event.target===this)closePlAdd()">
+  <div class="plc">
+    <div class="rnh">Songs hinzufügen</div>
+    <div class="plpick-list" id="pladd-list"></div>
+    <div style="margin-top:10px;">
+      <button class="cnc" style="width:100%;padding:14px;border:none;border-radius:var(--rl);font-size:17px;font-weight:600;cursor:pointer;font-family:inherit;background:var(--accent);color:#fff;" onclick="closePlAdd()">Fertig</button>
     </div>
   </div>
 </div>
@@ -1789,6 +1806,7 @@ function plViewMore() {
   const pl = playlists.find(p=>p.id===curPlId);
   if (!pl) return;
   showCtxMenu([
+    {label:'➕ Songs hinzufügen', fn:()=>openPlAdd()},
     {label:'✏️ Umbenennen', fn:()=>openRnPlaylist(curPlId)},
     {label:'🗑️ Löschen',   fn:()=>delPlaylist(curPlId), cls:'del'},
   ]);
@@ -1854,6 +1872,37 @@ function openPlPick(idx) {
 }
 function closePlPick() { document.getElementById('plpick').classList.remove('show'); }
 
+// ── ADD SONGS TO AN OPEN PLAYLIST (tap to tick / untick) ──────────────────────
+const PLADD_CHECK = '<svg viewBox="0 0 24 24" style="fill:var(--accent)"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
+const PLADD_NOTE  = '<svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>';
+function openPlAdd() {
+  const pl = playlists.find(p=>p.id===curPlId);
+  if (!pl) return;
+  pl.songs = pl.songs || [];
+  const list = document.getElementById('pladd-list');
+  list.innerHTML = songs.length ? songs.map((s,i) => `
+    <div class="plpick-item" data-i="${i}" onclick="togglePlAdd(${i})">
+      <div class="plpick-icon">${pl.songs.includes(s.filename) ? PLADD_CHECK : PLADD_NOTE}</div>
+      <div style="flex:1;min-width:0;">
+        <div style="font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(s.title)}</div>
+        <div style="font-size:13px;color:var(--label3);">${s.ext ? s.ext.toUpperCase() : '—'}</div>
+      </div>
+    </div>`).join('') : '<div style="padding:16px;color:var(--label4);font-size:14px;">Keine Songs in der Mediathek</div>';
+  document.getElementById('pladd').classList.add('show');
+}
+function togglePlAdd(i) {
+  const pl = playlists.find(p=>p.id===curPlId);
+  const s = songs[i];
+  if (!pl || !s) return;
+  pl.songs = pl.songs || [];
+  const k = pl.songs.indexOf(s.filename);
+  if (k >= 0) pl.songs.splice(k, 1); else pl.songs.push(s.filename);
+  savePlaylists();   // refreshes the playlist view and the home grid
+  const icon = document.querySelector('#pladd-list [data-i="' + i + '"] .plpick-icon');
+  if (icon) icon.innerHTML = k >= 0 ? PLADD_NOTE : PLADD_CHECK;
+}
+function closePlAdd() { document.getElementById('pladd').classList.remove('show'); }
+
 function addSongToPl(plId) {
   const pl = playlists.find(p=>p.id===plId);
   if (!pl || pickSongIdx<0) return;
@@ -1894,8 +1943,10 @@ function showCtxMenu(items, anchor) {
   ).join('');
   if (anchor) {
     const r = anchor.getBoundingClientRect();
+    ctx.style.transform = '';
     ctx.style.top  = Math.min(r.bottom+4, window.innerHeight-200)+'px';
-    ctx.style.left = Math.max(8, r.left-160)+'px';
+    const w = ctx.offsetWidth || 200;
+    ctx.style.left = Math.max(8, Math.min(r.left-160, window.innerWidth - w - 8))+'px';
   } else {
     ctx.style.top = '40%'; ctx.style.left = '50%';
     ctx.style.transform = 'translateX(-50%)';
