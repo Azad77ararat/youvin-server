@@ -17,7 +17,7 @@
 <script>
 // Auto-update: wenn neue Version auf Server, Seite neu laden
 (function(){
-  const APP_VER='6.12';
+  const APP_VER='6.13';
   const stored=localStorage.getItem('youvin_app_ver');
   if(stored && stored!==APP_VER){
     localStorage.setItem('youvin_app_ver',APP_VER);
@@ -1069,15 +1069,52 @@ function parseCover(buf) {
   }
   return null;
 }
+// Video files have no cover tag: take one frame (about 10 % into the video) as the picture
+function frameFromVideo(url) {
+  return new Promise(resolve => {
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    let done = false;
+    const finish = (val) => {
+      if (done) return; done = true;
+      v.removeAttribute('src'); v.load(); resolve(val);
+    };
+    const timer = setTimeout(() => finish(null), 10000);
+    const draw = () => {
+      try {
+        const w = v.videoWidth, h = v.videoHeight;
+        if (!w || !h) { clearTimeout(timer); return finish(null); }
+        const k = Math.min(1, 512 / Math.max(w, h));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        c.toBlob(b => { clearTimeout(timer); finish(b); }, 'image/jpeg', 0.85);
+      } catch (e) { clearTimeout(timer); finish(null); }
+    };
+    v.onloadeddata = () => {
+      const t = (isFinite(v.duration) && v.duration > 2) ? Math.min(v.duration * 0.1, 10) : 0;
+      if (t > 0) { v.onseeked = draw; v.currentTime = t; } else { draw(); }
+    };
+    v.onerror = () => { clearTimeout(timer); finish(null); };
+    v.src = url;
+  });
+}
 async function coverFor(s) {
   if (!s || !localUrls[s.filename]) return null;   // only songs saved on this phone
   const fn = s.filename;
   if (fn in covCache) return covCache[fn];
   if (!covPending[fn]) covPending[fn] = (async () => {
     try {
-      const blob = await (await fetch(localUrls[fn])).blob();
-      const c = parseCover(await blob.slice(0, 4 * 1024 * 1024).arrayBuffer());
-      covCache[fn] = c ? URL.createObjectURL(new Blob([c.data], { type: c.mime })) : '';
+      let url = '';
+      if (isVideoSong(s)) {
+        const frame = await frameFromVideo(localUrls[fn]);
+        url = frame ? URL.createObjectURL(frame) : '';
+      } else {
+        const blob = await (await fetch(localUrls[fn])).blob();
+        const c = parseCover(await blob.slice(0, 4 * 1024 * 1024).arrayBuffer());
+        url = c ? URL.createObjectURL(new Blob([c.data], { type: c.mime })) : '';
+      }
+      covCache[fn] = url;
     } catch (e) { covCache[fn] = ''; }
     delete covPending[fn];
     return covCache[fn];
