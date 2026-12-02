@@ -17,7 +17,7 @@
 <script>
 // Auto-update: wenn neue Version auf Server, Seite neu laden
 (function(){
-  const APP_VER='6.14';
+  const APP_VER='6.16';
   const stored=localStorage.getItem('youvin_app_ver');
   if(stored && stored!==APP_VER){
     localStorage.setItem('youvin_app_ver',APP_VER);
@@ -73,7 +73,7 @@ body{background:var(--bg);color:var(--label);font-family:-apple-system,'Helvetic
 /* APP */
 #app{display:none;position:fixed;inset:0;flex-direction:column;}
 #app.show{display:flex;}
-.ca{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding-bottom:calc(var(--sb)+83px+70px);padding-top:var(--st);}
+.ca{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding-bottom:calc(var(--sb)+83px+200px);padding-top:var(--st);}
 .tab{display:none;}.tab.active{display:block;}
 
 /* NAV */
@@ -227,7 +227,7 @@ body{background:var(--bg);color:var(--label);font-family:-apple-system,'Helvetic
 .plv-add{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 16px 10px;padding:12px;width:calc(100% - 32px);border:none;border-radius:var(--rl);background:var(--bg3);cursor:pointer;font-family:inherit;}
 .plv-add svg{width:20px;height:20px;fill:var(--accent);}
 .plv-add span{font-size:16px;font-weight:600;color:var(--accent);}
-#pladd{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:300;display:none;align-items:flex-end;}
+#pladd{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:300;display:none;align-items:flex-end;padding-bottom:200px;box-sizing:border-box;}
 #pladd.show{display:flex;}
 .plv-scroll{overflow-y:auto;height:calc(100% - 136px);padding-bottom:calc(var(--sb)+150px);}
 
@@ -1927,6 +1927,8 @@ function openPlAdd() {
       </div>
     </div>`).join('') : '<div style="padding:16px;color:var(--label4);font-size:14px;">Keine Songs in der Mediathek</div>';
   document.getElementById('pladd').classList.add('show');
+  // keep the mini player visible and tappable above the picker while previewing
+  document.getElementById('mp').style.zIndex = '310';
   const hint = document.getElementById('pladd-hint');
   if (hint) hint.textContent = 'Zeile antippen = hinzufügen / entfernen · Symbol antippen = anhören';
 }
@@ -1941,7 +1943,7 @@ function togglePlAdd(i) {
   const icon = document.querySelector('#pladd-list [data-i="' + i + '"] .plpick-icon');
   if (icon) icon.innerHTML = k >= 0 ? PLADD_NOTE : PLADD_CHECK;
 }
-function closePlAdd() { document.getElementById('pladd').classList.remove('show'); }
+function closePlAdd() { document.getElementById('pladd').classList.remove('show'); document.getElementById('mp').style.zIndex = ''; }
 
 function addSongToPl(plId) {
   const pl = playlists.find(p=>p.id===plId);
@@ -2575,26 +2577,56 @@ function openFP()  { document.getElementById('fp').classList.add('show'); setThe
 function closeFP() { document.getElementById('fp').classList.remove('show'); setThemeColor('#000000'); }
 
 // ── DELETE ────────────────────────────────────────────────────────────────────
+// small status message for background jobs (conversion)
+function convToast(msg, err) {
+  let t = document.getElementById('convtoast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'convtoast';
+    t.style.cssText = 'position:fixed;left:16px;right:16px;bottom:120px;z-index:400;padding:12px 14px;border-radius:12px;background:#1c1c1e;color:#fff;font-size:14px;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.4);display:none;';
+    document.body.appendChild(t);
+  }
+  t.textContent = msg;
+  t.style.border = err ? '1px solid #ff453a' : 'none';
+  t.style.display = 'block';
+  clearTimeout(t._h);
+  if (!err) t._h = setTimeout(() => { t.style.display = 'none'; }, 3500);
+}
 async function convertSong(idx) {
   const s = songs[idx];
   if (!s) return;
   closeAllSwipes();
   if (!confirm('Video in MP3 umwandeln? Das Video wird danach gelöscht.')) return;
   try {
+    // start the job on the server (returns at once), then poll until it is finished
     const r = await fetch(`${SERVER}/convert`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-API-Key': API_KEY },
-      body: JSON.stringify({ user: curUser.id, filename: s.filename }),
-      signal: AbortSignal.timeout(600000)
+      body: JSON.stringify({ user: curUser.id, filename: s.filename })
     });
     const d = await r.json();
-    if (!r.ok || !d.ok) throw new Error(d.error || 'Fehler');
-    if (idx === curIdx) closeP();
-    playlists.forEach(pl => { pl.songs = pl.songs.map(f => f === s.filename ? d.filename : f); });
-    savePlaylists();
-    await loadLib();
+    if (!r.ok || !d.job_id) throw new Error(d.error || 'Fehler');
+    convToast('⏳ Umwandlung läuft… Die App bitte geöffnet lassen.');
+    for (let tries = 0; tries < 450; tries++) {          // up to about 15 minutes
+      await new Promise(res => setTimeout(res, 2000));
+      let job;
+      try {
+        const jr = await fetch(`${SERVER}/job/${d.job_id}?key=${API_KEY}`);
+        job = await jr.json();
+      } catch (e) { continue; }                          // short network hiccup: keep polling
+      if (job.status === 'done') {
+        if (idx === curIdx) closeP();
+        playlists.forEach(pl => { pl.songs = pl.songs.map(f => f === s.filename ? job.filename : f); });
+        savePlaylists();
+        await loadLib();
+        convToast('✅ Fertig: ' + (job.title || job.filename));
+        return;
+      }
+      if (job.status === 'error') throw new Error(job.error || 'Fehler');
+    }
+    throw new Error('Zeitüberschreitung');
   } catch (e) {
-    alert('Umwandlung fehlgeschlagen: ' + e.message);
+    convToast('❌ Umwandlung fehlgeschlagen: ' + e.message, true);
   }
 }
 async function delSong(filename, idx) {
