@@ -17,7 +17,7 @@
 <script>
 // Auto-update: wenn neue Version auf Server, Seite neu laden
 (function(){
-  const APP_VER='6.13';
+  const APP_VER='6.14';
   const stored=localStorage.getItem('youvin_app_ver');
   if(stored && stored!==APP_VER){
     localStorage.setItem('youvin_app_ver',APP_VER);
@@ -786,6 +786,7 @@ body{background:var(--bg);color:var(--label);font-family:-apple-system,'Helvetic
 <div id="pladd" onclick="if(event.target===this)closePlAdd()">
   <div class="plc">
     <div class="rnh">Songs hinzufügen</div>
+    <div id="pladd-hint" style="font-size:12px;color:var(--label3);padding:0 4px 8px;"></div>
     <div class="plpick-list" id="pladd-list"></div>
     <div style="margin-top:10px;">
       <button class="cnc" style="width:100%;padding:14px;border:none;border-radius:var(--rl);font-size:17px;font-weight:600;cursor:pointer;font-family:inherit;background:var(--accent);color:#fff;" onclick="closePlAdd()">Fertig</button>
@@ -1919,13 +1920,15 @@ function openPlAdd() {
   const list = document.getElementById('pladd-list');
   list.innerHTML = songs.length ? songs.map((s,i) => `
     <div class="plpick-item" data-i="${i}" onclick="togglePlAdd(${i})">
-      <div class="plpick-icon">${pl.songs.includes(s.filename) ? PLADD_CHECK : PLADD_NOTE}</div>
+      <div class="plpick-icon" title="Anhören" onclick="event.stopPropagation();playS(${i},null)">${pl.songs.includes(s.filename) ? PLADD_CHECK : PLADD_NOTE}</div>
       <div style="flex:1;min-width:0;">
         <div style="font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(s.title)}</div>
         <div style="font-size:13px;color:var(--label3);">${s.ext ? s.ext.toUpperCase() : '—'}</div>
       </div>
     </div>`).join('') : '<div style="padding:16px;color:var(--label4);font-size:14px;">Keine Songs in der Mediathek</div>';
   document.getElementById('pladd').classList.add('show');
+  const hint = document.getElementById('pladd-hint');
+  if (hint) hint.textContent = 'Zeile antippen = hinzufügen / entfernen · Symbol antippen = anhören';
 }
 function togglePlAdd(i) {
   const pl = playlists.find(p=>p.id===curPlId);
