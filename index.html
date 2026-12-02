@@ -17,7 +17,7 @@
 <script>
 // Auto-update: wenn neue Version auf Server, Seite neu laden
 (function(){
-  const APP_VER='6.16';
+  const APP_VER='6.18';
   const stored=localStorage.getItem('youvin_app_ver');
   if(stored && stored!==APP_VER){
     localStorage.setItem('youvin_app_ver',APP_VER);
@@ -50,9 +50,10 @@ body{background:var(--bg);color:var(--label);font-family:-apple-system,'Helvetic
 .spl-sub{font-size:15px;color:var(--label3);margin-top:6px;}
 
 /* AUTH */
-#auth{position:fixed;inset:0;display:none;flex-direction:column;background:var(--bg);overflow-y:auto;z-index:100;}
+#auth{position:fixed;top:0;left:0;right:0;bottom:0;display:none;flex-direction:column;background:var(--bg);overflow-y:auto;overflow-x:hidden;z-index:100;}
 #auth.show{display:flex;}
-.auth-w{padding:calc(var(--st)+24px) 20px calc(var(--sb)+24px);flex:1;display:flex;flex-direction:column;justify-content:center;}
+.auth-w{padding:calc(var(--st)+24px) 20px calc(var(--sb)+24px);flex:1;display:flex;flex-direction:column;justify-content:center;width:100%;box-sizing:border-box;}
+.auth-w .atitle,.auth-w .gf-wrap,.auth-w .ibtn,.auth-w .atog{width:100%;box-sizing:border-box;}
 .auth-logo{text-align:center;margin-bottom:40px;}
 .auth-logo-i{width:80px;height:80px;background:var(--accent);border-radius:20px;display:inline-flex;align-items:center;justify-content:center;margin-bottom:14px;box-shadow:0 12px 40px rgba(255,45,85,.35);}
 .auth-logo-i svg{width:44px;height:44px;fill:#fff;}
@@ -481,6 +482,10 @@ body{background:var(--bg);color:var(--label);font-family:-apple-system,'Helvetic
 .ri{background:#3a3a3c;}
 .ri.acc{background:var(--accent);}
 .sw-act.off{background:#30d158;}
+.fpt{white-space:nowrap;overflow:hidden;}
+.fpt .mqin{display:inline-block;}
+.fpt.mq .mqin{animation:fptmq 10s ease-in-out infinite;padding-right:40px;}
+@keyframes fptmq{0%,25%{transform:translateX(0)}75%,100%{transform:translateX(var(--mq))}}
 </style>
 </head>
 <body>
@@ -1146,6 +1151,28 @@ async function setFpCover(s) {
   const url = await coverFor(s);
   if (url && songs[curIdx] === s) { img.src = url; art.classList.add('hascov'); }
 }
+// Full-player title: one line; if it is too long it slides sideways like Apple Music
+function fitTitle(el, text, tries) {
+  if (!el) return;
+  el.innerHTML = '<span class="mqin"></span>';
+  el.querySelector('.mqin').textContent = text || '';
+  el.classList.remove('mq');
+  if (!el.clientWidth) {                       // player still hidden: measure again shortly (max 5 times)
+    if ((tries || 0) < 5) setTimeout(() => fitTitle(el, text, (tries || 0) + 1), 300);
+    return;
+  }
+  const diff = el.querySelector('.mqin').scrollWidth - el.clientWidth;
+  if (diff > 0) {
+    el.style.setProperty('--mq', -(diff + 20) + 'px');
+    el.classList.add('mq');
+  }
+}
+// login: keep the focused field above the iOS keyboard
+document.addEventListener('focusin', e => {
+  if (e.target && e.target.closest && e.target.closest('#auth')) {
+    setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 350);
+  }
+});
 function srcFor(s) {
   return localUrls[s.filename] || s.url || `${SERVER}/play/${curUser.id}/${encodeURIComponent(s.filename)}?key=${API_KEY}`;
 }
@@ -1193,7 +1220,7 @@ function showCurrentUI() {
   if (!s) return;
   document.getElementById('mptit').textContent = s.title;
   document.getElementById('mpsubt').textContent = s.ext?s.ext.toUpperCase():'—';
-  document.getElementById('fptit').textContent = s.title;
+  fitTitle(document.getElementById('fptit'), s.title);
   if ('mediaSession' in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: s.title||s.filename, artist:'YouVin', album: 'YouVin Music', artwork: mediaArt() });
   }
@@ -2075,7 +2102,7 @@ async function playS(idx, plId, keepQueue) {
   // Play directly from R2 (no proxy needed)
   document.getElementById('mptit').textContent = s.title;
   document.getElementById('mpsubt').textContent = s.ext?s.ext.toUpperCase():'—';
-  document.getElementById('fptit').textContent  = s.title;
+  fitTitle(document.getElementById('fptit'), s.title);
   document.getElementById('mp').classList.add('show');
   if (typeof fxIsAudio === 'function' && fxIsAudio()) aud.crossOrigin = 'anonymous';
   setVidMode(isVideoSong(s));
