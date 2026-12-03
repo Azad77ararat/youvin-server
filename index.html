@@ -17,7 +17,7 @@
 <script>
 // Auto-update: wenn neue Version auf Server, Seite neu laden
 (function(){
-  const APP_VER='6.19';
+  const APP_VER='6.22';
   const stored=localStorage.getItem('youvin_app_ver');
   if(stored && stored!==APP_VER){
     localStorage.setItem('youvin_app_ver',APP_VER);
@@ -1076,16 +1076,19 @@ function parseCover(buf) {
   return null;
 }
 // Video files have no cover tag: take one frame (about 10 % into the video) as the picture
-function frameFromVideo(url) {
+function frameFromVideo(url, ext) {
+  const mime = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' }[(ext || '').toLowerCase()];
+  if (!mime) return Promise.resolve(null);                 // e.g. mkv / avi: Safari cannot play them
   return new Promise(resolve => {
     const v = document.createElement('video');
+    if (!v.canPlayType(mime)) return resolve(null);
     v.muted = true; v.playsInline = true; v.preload = 'auto';
     let done = false;
     const finish = (val) => {
       if (done) return; done = true;
       v.removeAttribute('src'); v.load(); resolve(val);
     };
-    const timer = setTimeout(() => finish(null), 10000);
+    const timer = setTimeout(() => finish(null), 5000);
     const draw = () => {
       try {
         const w = v.videoWidth, h = v.videoHeight;
@@ -1105,40 +1108,52 @@ function frameFromVideo(url) {
     v.src = url;
   });
 }
-let covChain = Promise.resolve();   // covers are read one after another, so the phone stays responsive
+// covers are read in 3 lanes (3 at a time), so the list fills faster but the phone stays responsive
+let covLanes = [Promise.resolve(), Promise.resolve(), Promise.resolve()], covLaneNext = 0;
+const covKey = fn => 'yvcov|' + (curUser ? curUser.id : '') + '|' + fn;   // saved covers survive app restarts
+// make a small picture (max 200 px) from any image blob
+async function blobToThumb(blob) {
+  try {
+    const bmp = await createImageBitmap(blob);
+    const k = Math.min(1, 200 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.7);
+  } catch (e) { return URL.createObjectURL(blob); }
+}
 async function coverFor(s) {
   if (!s || !localUrls[s.filename]) return null;   // only songs saved on this phone
   const fn = s.filename;
   if (fn in covCache) return covCache[fn];
+  const saved = localStorage.getItem(covKey(fn));
+  if (saved) { covCache[fn] = saved; return saved; }
   if (!covPending[fn]) {
-    const job = covChain.then(async () => {
+    const lane = covLaneNext; covLaneNext = (covLaneNext + 1) % covLanes.length;
+    const job = covLanes[lane].then(async () => {
       if (fn in covCache) return covCache[fn];
+      let url = '';
       try {
-        let url = '';
         if (isVideoSong(s)) {
-          const frame = await frameFromVideo(localUrls[fn]);
-          url = frame ? URL.createObjectURL(frame) : '';
+          const frame = await frameFromVideo(localUrls[fn], (fn.split('.').pop() || ''));
+          if (frame) url = await blobToThumb(frame);
         } else {
           const blob = await (await fetch(localUrls[fn])).blob();
           const c = parseCover(await blob.slice(0, 4 * 1024 * 1024).arrayBuffer());
-          url = c ? URL.createObjectURL(new Blob([c.data], { type: c.mime })) : '';
+          if (c) url = await blobToThumb(new Blob([c.data], { type: c.mime }));
         }
-        covCache[fn] = url;
-      } catch (e) { covCache[fn] = ''; }
-      await new Promise(r => setTimeout(r, 120));
+      } catch (e) { url = ''; }
+      covCache[fn] = url;
+      if (url && url.startsWith('data:')) { try { localStorage.setItem(covKey(fn), url); } catch (e) {} }
+      await new Promise(r => setTimeout(r, 60));
       return covCache[fn];
     });
-    covChain = job.catch(() => {});
+    covLanes[lane] = job.catch(() => {});
     covPending[fn] = job.finally(() => { delete covPending[fn]; });
   }
   return covPending[fn];
 }
-// Only rows that are actually on screen get their cover (lazy loading)
-const covIO = ('IntersectionObserver' in window) ? new IntersectionObserver(entries => {
-  entries.forEach(en => {
-    if (en.isIntersecting) { covIO.unobserve(en.target); applyCover(en.target); }
-  });
-}, { rootMargin: '200px' }) : null;
+// every song gets its picture (queued in list order); saved pictures show at once
 async function applyCover(el) {
   const s = songs[+el.dataset.cov];
   if (!s || el.dataset.covDone === s.filename || !el.isConnected) return;
@@ -1156,7 +1171,7 @@ function hydrateCovers() {
   document.querySelectorAll('[data-cov]').forEach(el => {
     if (el.dataset.covDone || el.dataset.covWait) return;
     el.dataset.covWait = '1';
-    if (covIO) covIO.observe(el); else applyCover(el);
+    applyCover(el);
   });
 }
 async function setFpCover(s) {
