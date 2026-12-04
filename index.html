@@ -17,7 +17,7 @@
 <script>
 // Auto-update: wenn neue Version auf Server, Seite neu laden
 (function(){
-  const APP_VER='6.22';
+  const APP_VER='6.23';
   const stored=localStorage.getItem('youvin_app_ver');
   if(stored && stored!==APP_VER){
     localStorage.setItem('youvin_app_ver',APP_VER);
@@ -993,6 +993,7 @@ async function autoSaveOffline() {
         if (!curUser || curUser.id !== uid) break;
         if (!s.url || isOff(s)) continue;
         if (!navigator.onLine) { failed = true; break; }
+        await waitWhilePlaying();
         try { await saveOne(s, uid); changed = true; }
         catch (e) { failed = true; console.warn('auto offline', s.filename, e); }
       }
@@ -1122,6 +1123,10 @@ async function blobToThumb(blob) {
     return c.toDataURL('image/jpeg', 0.7);
   } catch (e) { return URL.createObjectURL(blob); }
 }
+// wait while a song is playing: heavy background work must not compete with playback
+async function waitWhilePlaying() {
+  while (aud && !aud.paused && !aud.ended) await new Promise(r => setTimeout(r, 1000));
+}
 async function coverFor(s) {
   if (!s || !localUrls[s.filename]) return null;   // only songs saved on this phone
   const fn = s.filename;
@@ -1135,6 +1140,7 @@ async function coverFor(s) {
       let url = '';
       try {
         if (isVideoSong(s)) {
+          await waitWhilePlaying();   // video frames start extra media elements: do it only when nothing plays
           const frame = await frameFromVideo(localUrls[fn], (fn.split('.').pop() || ''));
           if (frame) url = await blobToThumb(frame);
         } else {
